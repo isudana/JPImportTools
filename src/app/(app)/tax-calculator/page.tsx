@@ -258,13 +258,11 @@ export default function TaxCalculatorPage() {
                     <td className="px-4 py-2">{item.type}</td>
                     <td className="px-4 py-2">
                       {item.baseFormula && <span className="block text-xs text-gray-400">{item.baseFormula}</span>}
-                      {[
-                        item.base != null &&
-                          (item.baseUnit ? `${item.base.toLocaleString()} ${item.baseUnit}` : fmt(item.base)),
-                        item.extraBase != null && fmt(item.extraBase),
-                      ]
-                        .filter(Boolean)
-                        .join(" AND ") || "—"}
+                      {item.base == null
+                        ? "—"
+                        : item.baseUnit
+                          ? `${item.base.toLocaleString()} ${item.baseUnit}`
+                          : fmt(item.base)}
                     </td>
                     <td className="px-4 py-2">{item.rate}</td>
                     <td className="px-4 py-2">{fmt(item.amount)}</td>
