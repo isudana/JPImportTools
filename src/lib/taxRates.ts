@@ -198,8 +198,14 @@ function calculatePreviousTax(fuel: FuelCategory, capacity: number, cif: number,
   return { cid, sur, xid, vat, vel, lxt, sscl, total: cid + sur + xid + vat + vel + lxt + sscl };
 }
 
-// amount is null where the tax does not exist under that set of rules.
-export type TaxComparisonRow = { type: string; previous: number | null; current: number | null };
+// previous and current are null where the tax does not exist under that set of rules.
+export type TaxComparisonRow = {
+  type: string;
+  previous: number | null;
+  current: number | null;
+  previousFormula?: string;
+  currentFormula?: string;
+};
 
 export function compareTaxes(
   fuel: FuelCategory,
@@ -211,19 +217,57 @@ export function compareTaxes(
   const current = calculateTax(fuel, capacity, cif, yomWithinOneYear);
   const valueXid = valueXidDetail(cif).amount;
 
+  const isSeriesHybrid = fuel === "Series_Hybrid";
+  const bandedXid = bandedXidDetail(fuel, capacity, yomWithinOneYear);
+  const bandedFormula =
+    bandedXid.base === null
+      ? bandedXid.rateLabel
+      : `${isSeriesHybrid ? "Motor power (kW)" : "Engine capacity (cc)"} × ${bandedXid.rateLabel.replace(/ \/ (cc|kW)$/, "")}`;
+  const percent = (rate: number) => `${rate * 100}%`;
+  const lxt = lxtDetail(fuel, cif);
+  const lxtFormula = `(CIF − Rs. ${lxt.threshold.toLocaleString()}, minimum 0) × ${percent(lxt.rate)}`;
+  const previousBase = `(CIF × ${DUTY_BASE_CIF_UPLIFT} + CID + SUR + XID)`;
+  const currentBase = `(CIF × ${DUTY_BASE_CIF_UPLIFT} + CID + XID)`;
+  // For taxes whose formula is the same under both sets of rules.
+  const unchanged = (formula: string) => ({ previousFormula: formula, currentFormula: formula });
+
   return [
-    { type: "CID", previous: previous.cid, current: current.cid },
-    { type: "SUR", previous: previous.sur, current: null },
+    { type: "CID", previous: previous.cid, current: current.cid, ...unchanged(`CIF × ${percent(CID_RATE)}`) },
+    { type: "SUR", previous: previous.sur, current: null, previousFormula: `CID × ${percent(PREVIOUS_SUR_RATE)}` },
     {
-      type: fuel === "Series_Hybrid" ? "XID (Motor)" : "XID (Engine)",
+      type: isSeriesHybrid ? "XID (Motor)" : "XID (Engine)",
       previous: previous.xid,
       current: current.xid - valueXid,
+      ...unchanged(bandedFormula),
     },
-    { type: "XID (Value)", previous: null, current: valueXid },
-    { type: "VAT", previous: previous.vat, current: current.vat },
-    { type: "VEL", previous: previous.vel, current: current.vel },
-    { type: "LXT", previous: previous.lxt, current: current.lxt },
-    { type: "SSCL", previous: previous.sscl, current: current.sscl },
-    { type: "Total", previous: previous.total, current: current.total },
+    {
+      type: "XID (Value)",
+      previous: null,
+      current: valueXid,
+      currentFormula: `(CIF × ${XID_VALUE_CIF_UPLIFT} + CID) × ${percent(XID_VALUE_RATE)}`,
+    },
+    {
+      type: "VAT",
+      previous: previous.vat,
+      current: current.vat,
+      previousFormula: `${previousBase} × ${percent(VAT_RATE)}`,
+      currentFormula: `${currentBase} × ${percent(VAT_RATE)}`,
+    },
+    { type: "VEL", previous: previous.vel, current: current.vel, ...unchanged("Flat") },
+    { type: "LXT", previous: previous.lxt, current: current.lxt, ...unchanged(lxtFormula) },
+    {
+      type: "SSCL",
+      previous: previous.sscl,
+      current: current.sscl,
+      previousFormula: `${previousBase} × ${percent(SSCL_RATE)}`,
+      currentFormula: `${currentBase} × ${percent(SSCL_RATE)}`,
+    },
+    {
+      type: "Total",
+      previous: previous.total,
+      current: current.total,
+      previousFormula: "CID + SUR + XID + VAT + VEL + LXT + SSCL",
+      currentFormula: "CID + XID + VAT + VEL + LXT + SSCL",
+    },
   ];
 }
