@@ -8,6 +8,8 @@ export const CID_RATE = 0.3;
 export const VAT_RATE = 0.18;
 export const SSCL_RATE = 0.025;
 export const VEL_AMOUNT = 15000;
+// VAT and SSCL are both charged on CIF * 1.1 + CID + XID.
+export const DUTY_BASE_CIF_UPLIFT = 1.1;
 // Added to the banded Excise Duty: XID = banded XID + (CIF * 1.15 + CID) * 10%.
 export const XID_VALUE_CIF_UPLIFT = 1.15;
 export const XID_VALUE_RATE = 0.1;
@@ -94,13 +96,13 @@ export function calculateXid(fuel: FuelCategory, capacity: number, cif: number, 
   return xidDetail(fuel, capacity, cif, yomWithinOneYear).amount;
 }
 
-type LxtDetail = { base: number; rate: number; amount: number };
+type LxtDetail = { threshold: number; base: number; rate: number; amount: number };
 
 function lxtDetail(fuel: FuelCategory, cif: number): LxtDetail {
   const threshold = fuel === "Hybrid" ? 5_500_000 : fuel === "Series_Hybrid" ? 6_000_000 : 5_000_000;
   const base = Math.max(0, cif - threshold);
   const rate = fuel === "Hybrid" ? 0.8 : 1;
-  return { base, rate, amount: base * rate };
+  return { threshold, base, rate, amount: base * rate };
 }
 
 export function calculateLxt(fuel: FuelCategory, cif: number): number {
@@ -121,7 +123,7 @@ export type TaxBreakdown = {
 export function calculateTax(fuel: FuelCategory, capacity: number, cif: number, yomWithinOneYear: boolean): TaxBreakdown {
   const cid = cif * CID_RATE;
   const xid = calculateXid(fuel, capacity, cif, yomWithinOneYear);
-  const dutyBase = cif * 1.1 + cid + xid;
+  const dutyBase = cif * DUTY_BASE_CIF_UPLIFT + cid + xid;
   const vat = dutyBase * VAT_RATE;
   const vel = VEL_AMOUNT;
   const lxt = calculateLxt(fuel, cif);
@@ -133,6 +135,8 @@ export function calculateTax(fuel: FuelCategory, capacity: number, cif: number, 
 export type TaxLineItem = {
   type: string;
   base: number | null;
+  // How the tax base is derived, shown above the value(s).
+  baseFormula?: string;
   // Set when base is an engine size or motor power rather than rupees.
   baseUnit?: "cc" | "kW";
   // A second base (rupees) on the same row, shown after "AND".
@@ -150,20 +154,25 @@ export function calculateTaxLineItems(
 ): TaxLineItem[] {
   const cid = cif * CID_RATE;
   const xid = xidDetail(fuel, capacity, cif, yomWithinOneYear);
-  const dutyBase = cif * 1.1 + cid + xid.amount;
+  const dutyBase = cif * DUTY_BASE_CIF_UPLIFT + cid + xid.amount;
   const vat = dutyBase * VAT_RATE;
   const vel = VEL_AMOUNT;
   const lxt = lxtDetail(fuel, cif);
   const sscl = dutyBase * SSCL_RATE;
   const total = cid + xid.amount + vat + vel + lxt.amount + sscl;
 
+  const xidSizeLabel = fuel === "Series_Hybrid" ? "Motor power (kW)" : "Engine capacity (cc)";
+  const xidValueFormula = `CIF × ${XID_VALUE_CIF_UPLIFT} + CID`;
+  const xidFormula = xid.base === null ? xidValueFormula : `${xidSizeLabel} AND ${xidValueFormula}`;
+  const dutyBaseFormula = `CIF × ${DUTY_BASE_CIF_UPLIFT} + CID + XID`;
+
   return [
-    { type: "CID", base: cif, rate: `${CID_RATE * 100}%`, amount: cid },
-    { type: "XID", base: xid.base, baseUnit: fuel === "Series_Hybrid" ? "kW" : "cc", extraBase: xid.valueBase, rate: xid.rateLabel, amount: xid.amount },
-    { type: "VAT", base: dutyBase, rate: `${VAT_RATE * 100}%`, amount: vat },
+    { type: "CID", base: cif, baseFormula: "CIF", rate: `${CID_RATE * 100}%`, amount: cid },
+    { type: "XID", base: xid.base, baseFormula: xidFormula, baseUnit: fuel === "Series_Hybrid" ? "kW" : "cc", extraBase: xid.valueBase, rate: xid.rateLabel, amount: xid.amount },
+    { type: "VAT", base: dutyBase, baseFormula: dutyBaseFormula, rate: `${VAT_RATE * 100}%`, amount: vat },
     { type: "VEL", base: null, rate: "Flat", amount: vel },
-    { type: "LXT", base: lxt.base, rate: `${lxt.rate * 100}%`, amount: lxt.amount },
-    { type: "SSCL", base: dutyBase, rate: `${SSCL_RATE * 100}%`, amount: sscl },
+    { type: "LXT", base: lxt.base, baseFormula: `CIF − Rs. ${lxt.threshold.toLocaleString()} (minimum 0)`, rate: `${lxt.rate * 100}%`, amount: lxt.amount },
+    { type: "SSCL", base: dutyBase, baseFormula: dutyBaseFormula, rate: `${SSCL_RATE * 100}%`, amount: sscl },
     { type: "Total", base: null, rate: "CID + XID + VAT + VEL + LXT + SSCL", amount: total },
   ];
 }
