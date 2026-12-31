@@ -29,7 +29,7 @@ export default function TaxComparisonPage() {
         </p>
       </div>
 
-      <VehicleTaxForm onResult={setOutput} />
+      <VehicleTaxForm onResult={setOutput} publicData />
 
       {output && (
         <div className="space-y-4">

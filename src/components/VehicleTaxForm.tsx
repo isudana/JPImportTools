@@ -21,8 +21,14 @@ export type VehicleTaxInput = {
 
 // Vehicle and price inputs shared by the tax calculator and the tax comparison.
 // onResult receives null when a new submission starts, then the validated inputs and customs CIF.
-export default function VehicleTaxForm({ onResult }: { onResult: (result: VehicleTaxInput | null) => void }) {
-  const supabase = createClient();
+export default function VehicleTaxForm({
+  onResult,
+  publicData = false,
+}: {
+  onResult: (result: VehicleTaxInput | null) => void;
+  // Set on pages that signed-out visitors can open.
+  publicData?: boolean;
+}) {
   const [vehicles, setVehicles] = useState<VehicleReferencePrice[]>([]);
 
   const [vehicleName, setVehicleName] = useState("");
@@ -37,25 +43,29 @@ export default function VehicleTaxForm({ onResult }: { onResult: (result: Vehicl
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    supabase
+    if (publicData) return;
+    createClient()
       .from("vehicle_reference_prices")
       .select("*")
       .order("name")
       .then(({ data }) => setVehicles((data ?? []) as VehicleReferencePrice[]));
-  }, [supabase]);
+  }, [publicData]);
 
   // Pre-fill the rate with the live Customs JPY rate, unless the user has already edited it.
+  // Public pages read the vehicles and the cached rate from one unauthenticated endpoint.
   useEffect(() => {
-    fetch("/api/customs-exchange-rate")
+    fetch(publicData ? "/api/public/tax-comparison" : "/api/customs-exchange-rate")
       .then(async (res) => {
         const body = await res.json();
-        if (!res.ok || typeof body.jpyRate !== "number") return;
+        if (!res.ok) return;
+        if (publicData) setVehicles(body.vehicles as VehicleReferencePrice[]);
+        if (typeof body.jpyRate !== "number") return;
         setLiveRateNote(`Auto-filled from the live Customs rate (eff. ${body.effectiveFrom} – ${body.effectiveTo}).`);
         if (rateEdited.current) return;
         setRate(String(body.jpyRate));
       })
       .catch(() => {});
-  }, []);
+  }, [publicData]);
 
   function handleVehicleNameChange(value: string) {
     setVehicleName(value);
