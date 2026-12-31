@@ -57,8 +57,7 @@ const SERIES_HYBRID_XID_BANDS: { max: number; underOneYear: number; overOneYear:
 // capacity/kW is the base and rateLabel describes the per-unit rate applied, except for the flat
 // bands (Hybrid <1000cc, and Petrol/other <1000cc when the flat floor exceeds the per-cc amount),
 // where there is no meaningful base — the amount is a fixed sum regardless of capacity.
-// valueBase is the second base, CIF * 1.15 + CID, set once the value-based part is added.
-type XidDetail = { base: number | null; valueBase?: number; rateLabel: string; amount: number };
+type XidDetail = { base: number | null; rateLabel: string; amount: number };
 
 function bandedXidDetail(fuel: FuelCategory, capacity: number, yomWithinOneYear: boolean): XidDetail {
   if (fuel === "Series_Hybrid") {
@@ -80,20 +79,14 @@ function bandedXidDetail(fuel: FuelCategory, capacity: number, yomWithinOneYear:
   return { base: capacity, rateLabel: `Rs. ${band.ratePerCc.toLocaleString()} / cc`, amount: band.ratePerCc * capacity };
 }
 
-function xidDetail(fuel: FuelCategory, capacity: number, cif: number, yomWithinOneYear: boolean): XidDetail {
-  const banded = bandedXidDetail(fuel, capacity, yomWithinOneYear);
-  const valueBase = cif * XID_VALUE_CIF_UPLIFT + cif * CID_RATE;
-  const bandedLabel = banded.base === null ? `${banded.rateLabel} Rs. ${banded.amount.toLocaleString()}` : banded.rateLabel;
-  return {
-    base: banded.base,
-    valueBase,
-    rateLabel: `${bandedLabel} + ${XID_VALUE_RATE * 100}% of (CIF × ${XID_VALUE_CIF_UPLIFT} + CID)`,
-    amount: banded.amount + valueBase * XID_VALUE_RATE,
-  };
+// The value-based part of XID, charged on top of the banded amount.
+function valueXidDetail(cif: number): { base: number; amount: number } {
+  const base = cif * XID_VALUE_CIF_UPLIFT + cif * CID_RATE;
+  return { base, amount: base * XID_VALUE_RATE };
 }
 
 export function calculateXid(fuel: FuelCategory, capacity: number, cif: number, yomWithinOneYear: boolean): number {
-  return xidDetail(fuel, capacity, cif, yomWithinOneYear).amount;
+  return bandedXidDetail(fuel, capacity, yomWithinOneYear).amount + valueXidDetail(cif).amount;
 }
 
 type LxtDetail = { threshold: number; base: number; rate: number; amount: number };
@@ -139,8 +132,6 @@ export type TaxLineItem = {
   baseFormula?: string;
   // Set when base is an engine size or motor power rather than rupees.
   baseUnit?: "cc" | "kW";
-  // A second base (rupees) on the same row, shown after "AND".
-  extraBase?: number;
   rate: string;
   amount: number;
 };
@@ -153,22 +144,37 @@ export function calculateTaxLineItems(
   yomWithinOneYear: boolean,
 ): TaxLineItem[] {
   const cid = cif * CID_RATE;
-  const xid = xidDetail(fuel, capacity, cif, yomWithinOneYear);
-  const dutyBase = cif * DUTY_BASE_CIF_UPLIFT + cid + xid.amount;
+  const bandedXid = bandedXidDetail(fuel, capacity, yomWithinOneYear);
+  const valueXid = valueXidDetail(cif);
+  const xid = bandedXid.amount + valueXid.amount;
+  const dutyBase = cif * DUTY_BASE_CIF_UPLIFT + cid + xid;
   const vat = dutyBase * VAT_RATE;
   const vel = VEL_AMOUNT;
   const lxt = lxtDetail(fuel, cif);
   const sscl = dutyBase * SSCL_RATE;
-  const total = cid + xid.amount + vat + vel + lxt.amount + sscl;
+  const total = cid + xid + vat + vel + lxt.amount + sscl;
 
-  const xidSizeLabel = fuel === "Series_Hybrid" ? "Motor power (kW)" : "Engine capacity (cc)";
-  const xidValueFormula = `CIF × ${XID_VALUE_CIF_UPLIFT} + CID`;
-  const xidFormula = xid.base === null ? xidValueFormula : `${xidSizeLabel} AND ${xidValueFormula}`;
+  const isSeriesHybrid = fuel === "Series_Hybrid";
   const dutyBaseFormula = `CIF × ${DUTY_BASE_CIF_UPLIFT} + CID + XID`;
 
   return [
     { type: "CID", base: cif, baseFormula: "CIF", rate: `${CID_RATE * 100}%`, amount: cid },
-    { type: "XID", base: xid.base, baseFormula: xidFormula, baseUnit: fuel === "Series_Hybrid" ? "kW" : "cc", extraBase: xid.valueBase, rate: xid.rateLabel, amount: xid.amount },
+    {
+      type: isSeriesHybrid ? "XID (Motor)" : "XID (Engine)",
+      base: bandedXid.base,
+      // Flat amounts have no base, so there is no formula or unit to show.
+      baseFormula: bandedXid.base === null ? undefined : isSeriesHybrid ? "Motor power (kW)" : "Engine capacity (cc)",
+      baseUnit: isSeriesHybrid ? "kW" : "cc",
+      rate: bandedXid.rateLabel,
+      amount: bandedXid.amount,
+    },
+    {
+      type: "XID (Value)",
+      base: valueXid.base,
+      baseFormula: `CIF × ${XID_VALUE_CIF_UPLIFT} + CID`,
+      rate: `${XID_VALUE_RATE * 100}%`,
+      amount: valueXid.amount,
+    },
     { type: "VAT", base: dutyBase, baseFormula: dutyBaseFormula, rate: `${VAT_RATE * 100}%`, amount: vat },
     { type: "VEL", base: null, rate: "Flat", amount: vel },
     { type: "LXT", base: lxt.base, baseFormula: `CIF − Rs. ${lxt.threshold.toLocaleString()} (minimum 0)`, rate: `${lxt.rate * 100}%`, amount: lxt.amount },
