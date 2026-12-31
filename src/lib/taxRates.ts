@@ -55,7 +55,8 @@ const SERIES_HYBRID_XID_BANDS: { max: number; underOneYear: number; overOneYear:
 // capacity/kW is the base and rateLabel describes the per-unit rate applied, except for the flat
 // bands (Hybrid <1000cc, and Petrol/other <1000cc when the flat floor exceeds the per-cc amount),
 // where there is no meaningful base — the amount is a fixed sum regardless of capacity.
-type XidDetail = { base: number | null; rateLabel: string; amount: number };
+// valueBase is the second base, CIF * 1.15 + CID, set once the value-based part is added.
+type XidDetail = { base: number | null; valueBase?: number; rateLabel: string; amount: number };
 
 function bandedXidDetail(fuel: FuelCategory, capacity: number, yomWithinOneYear: boolean): XidDetail {
   if (fuel === "Series_Hybrid") {
@@ -79,12 +80,13 @@ function bandedXidDetail(fuel: FuelCategory, capacity: number, yomWithinOneYear:
 
 function xidDetail(fuel: FuelCategory, capacity: number, cif: number, yomWithinOneYear: boolean): XidDetail {
   const banded = bandedXidDetail(fuel, capacity, yomWithinOneYear);
-  const valueBased = (cif * XID_VALUE_CIF_UPLIFT + cif * CID_RATE) * XID_VALUE_RATE;
+  const valueBase = cif * XID_VALUE_CIF_UPLIFT + cif * CID_RATE;
   const bandedLabel = banded.base === null ? `${banded.rateLabel} Rs. ${banded.amount.toLocaleString()}` : banded.rateLabel;
   return {
     base: banded.base,
+    valueBase,
     rateLabel: `${bandedLabel} + ${XID_VALUE_RATE * 100}% of (CIF × ${XID_VALUE_CIF_UPLIFT} + CID)`,
-    amount: banded.amount + valueBased,
+    amount: banded.amount + valueBase * XID_VALUE_RATE,
   };
 }
 
@@ -131,6 +133,10 @@ export function calculateTax(fuel: FuelCategory, capacity: number, cif: number, 
 export type TaxLineItem = {
   type: string;
   base: number | null;
+  // Set when base is an engine size or motor power rather than rupees.
+  baseUnit?: "cc" | "kW";
+  // A second base (rupees) on the same row, shown after "AND".
+  extraBase?: number;
   rate: string;
   amount: number;
 };
@@ -153,7 +159,7 @@ export function calculateTaxLineItems(
 
   return [
     { type: "CID", base: cif, rate: `${CID_RATE * 100}%`, amount: cid },
-    { type: "XID", base: xid.base, rate: xid.rateLabel, amount: xid.amount },
+    { type: "XID", base: xid.base, baseUnit: fuel === "Series_Hybrid" ? "kW" : "cc", extraBase: xid.valueBase, rate: xid.rateLabel, amount: xid.amount },
     { type: "VAT", base: dutyBase, rate: `${VAT_RATE * 100}%`, amount: vat },
     { type: "VEL", base: null, rate: "Flat", amount: vel },
     { type: "LXT", base: lxt.base, rate: `${lxt.rate * 100}%`, amount: lxt.amount },

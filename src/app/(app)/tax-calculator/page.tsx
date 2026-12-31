@@ -256,7 +256,13 @@ export default function TaxCalculatorPage() {
                     }`}
                   >
                     <td className="px-4 py-2">{item.type}</td>
-                    <td className="px-4 py-2">{item.base != null ? fmt(item.base) : "—"}</td>
+                    <td className="px-4 py-2">{[
+                        item.base != null &&
+                          (item.baseUnit ? `${item.base.toLocaleString()} ${item.baseUnit}` : fmt(item.base)),
+                        item.extraBase != null && fmt(item.extraBase),
+                      ]
+                        .filter(Boolean)
+                        .join(" AND ") || "—"}</td>
                     <td className="px-4 py-2">{item.rate}</td>
                     <td className="px-4 py-2">{fmt(item.amount)}</td>
                   </tr>
