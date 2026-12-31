@@ -114,7 +114,7 @@ export default function TaxCalculatorPage() {
       <div className="border-l-4 border-red-700 pl-3">
         <h1 className="text-lg font-semibold text-gray-900">Vehicle Tax Calculator</h1>
         <p className="mt-1 text-sm text-gray-500">
-          Estimate Sri Lanka Customs duty (CID, SUR, XID, VAT, VEL, LXT, SSCL) for importing a vehicle.
+          Estimate Sri Lanka Customs duty (CID, XID, VAT, VEL, LXT, SSCL) for importing a vehicle.
           Customs CIF is always the higher of your invoiced cost and the Yellow Book reference price — never
           only the invoiced amount.
         </p>
@@ -256,7 +256,16 @@ export default function TaxCalculatorPage() {
                     }`}
                   >
                     <td className="px-4 py-2">{item.type}</td>
-                    <td className="px-4 py-2">{item.base != null ? fmt(item.base) : "—"}</td>
+                    <td className="px-4 py-2">
+                      {item.baseFormula && <span className="block text-xs text-gray-400">{item.baseFormula}</span>}
+                      {[
+                        item.base != null &&
+                          (item.baseUnit ? `${item.base.toLocaleString()} ${item.baseUnit}` : fmt(item.base)),
+                        item.extraBase != null && fmt(item.extraBase),
+                      ]
+                        .filter(Boolean)
+                        .join(" AND ") || "—"}
+                    </td>
                     <td className="px-4 py-2">{item.rate}</td>
                     <td className="px-4 py-2">{fmt(item.amount)}</td>
                   </tr>

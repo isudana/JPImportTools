@@ -5,10 +5,14 @@ export function vehicleFuelCategory(vehicle: { fuel: string }): FuelCategory {
 }
 
 export const CID_RATE = 0.3;
-export const SUR_RATE = 0.5;
 export const VAT_RATE = 0.18;
 export const SSCL_RATE = 0.025;
 export const VEL_AMOUNT = 15000;
+// VAT and SSCL are both charged on CIF * 1.1 + CID + XID.
+export const DUTY_BASE_CIF_UPLIFT = 1.1;
+// Added to the banded Excise Duty: XID = banded XID + (CIF * 1.15 + CID) * 10%.
+export const XID_VALUE_CIF_UPLIFT = 1.15;
+export const XID_VALUE_RATE = 0.1;
 
 // Per-cc Excise Duty (XID) bands. capacity is engine cc for Petrol/Hybrid.
 // "flat" bands ignore capacity and charge a fixed amount instead.
@@ -53,9 +57,10 @@ const SERIES_HYBRID_XID_BANDS: { max: number; underOneYear: number; overOneYear:
 // capacity/kW is the base and rateLabel describes the per-unit rate applied, except for the flat
 // bands (Hybrid <1000cc, and Petrol/other <1000cc when the flat floor exceeds the per-cc amount),
 // where there is no meaningful base — the amount is a fixed sum regardless of capacity.
-type XidDetail = { base: number | null; rateLabel: string; amount: number };
+// valueBase is the second base, CIF * 1.15 + CID, set once the value-based part is added.
+type XidDetail = { base: number | null; valueBase?: number; rateLabel: string; amount: number };
 
-function xidDetail(fuel: FuelCategory, capacity: number, yomWithinOneYear: boolean): XidDetail {
+function bandedXidDetail(fuel: FuelCategory, capacity: number, yomWithinOneYear: boolean): XidDetail {
   if (fuel === "Series_Hybrid") {
     const band = SERIES_HYBRID_XID_BANDS.find((b) => capacity < b.max)!;
     const rate = yomWithinOneYear ? band.underOneYear : band.overOneYear;
@@ -75,17 +80,29 @@ function xidDetail(fuel: FuelCategory, capacity: number, yomWithinOneYear: boole
   return { base: capacity, rateLabel: `Rs. ${band.ratePerCc.toLocaleString()} / cc`, amount: band.ratePerCc * capacity };
 }
 
-export function calculateXid(fuel: FuelCategory, capacity: number, yomWithinOneYear: boolean): number {
-  return xidDetail(fuel, capacity, yomWithinOneYear).amount;
+function xidDetail(fuel: FuelCategory, capacity: number, cif: number, yomWithinOneYear: boolean): XidDetail {
+  const banded = bandedXidDetail(fuel, capacity, yomWithinOneYear);
+  const valueBase = cif * XID_VALUE_CIF_UPLIFT + cif * CID_RATE;
+  const bandedLabel = banded.base === null ? `${banded.rateLabel} Rs. ${banded.amount.toLocaleString()}` : banded.rateLabel;
+  return {
+    base: banded.base,
+    valueBase,
+    rateLabel: `${bandedLabel} + ${XID_VALUE_RATE * 100}% of (CIF × ${XID_VALUE_CIF_UPLIFT} + CID)`,
+    amount: banded.amount + valueBase * XID_VALUE_RATE,
+  };
 }
 
-type LxtDetail = { base: number; rate: number; amount: number };
+export function calculateXid(fuel: FuelCategory, capacity: number, cif: number, yomWithinOneYear: boolean): number {
+  return xidDetail(fuel, capacity, cif, yomWithinOneYear).amount;
+}
+
+type LxtDetail = { threshold: number; base: number; rate: number; amount: number };
 
 function lxtDetail(fuel: FuelCategory, cif: number): LxtDetail {
   const threshold = fuel === "Hybrid" ? 5_500_000 : fuel === "Series_Hybrid" ? 6_000_000 : 5_000_000;
   const base = Math.max(0, cif - threshold);
   const rate = fuel === "Hybrid" ? 0.8 : 1;
-  return { base, rate, amount: base * rate };
+  return { threshold, base, rate, amount: base * rate };
 }
 
 export function calculateLxt(fuel: FuelCategory, cif: number): number {
@@ -95,7 +112,6 @@ export function calculateLxt(fuel: FuelCategory, cif: number): number {
 export type TaxBreakdown = {
   cif: number;
   cid: number;
-  sur: number;
   xid: number;
   vat: number;
   vel: number;
@@ -106,20 +122,25 @@ export type TaxBreakdown = {
 
 export function calculateTax(fuel: FuelCategory, capacity: number, cif: number, yomWithinOneYear: boolean): TaxBreakdown {
   const cid = cif * CID_RATE;
-  const sur = cid * SUR_RATE;
-  const xid = calculateXid(fuel, capacity, yomWithinOneYear);
-  const dutyBase = cif * 1.1 + cid + sur + xid;
+  const xid = calculateXid(fuel, capacity, cif, yomWithinOneYear);
+  const dutyBase = cif * DUTY_BASE_CIF_UPLIFT + cid + xid;
   const vat = dutyBase * VAT_RATE;
   const vel = VEL_AMOUNT;
   const lxt = calculateLxt(fuel, cif);
   const sscl = dutyBase * SSCL_RATE;
-  const total = cid + sur + xid + vat + vel + lxt + sscl;
-  return { cif, cid, sur, xid, vat, vel, lxt, sscl, total };
+  const total = cid + xid + vat + vel + lxt + sscl;
+  return { cif, cid, xid, vat, vel, lxt, sscl, total };
 }
 
 export type TaxLineItem = {
   type: string;
   base: number | null;
+  // How the tax base is derived, shown above the value(s).
+  baseFormula?: string;
+  // Set when base is an engine size or motor power rather than rupees.
+  baseUnit?: "cc" | "kW";
+  // A second base (rupees) on the same row, shown after "AND".
+  extraBase?: number;
   rate: string;
   amount: number;
 };
@@ -132,23 +153,26 @@ export function calculateTaxLineItems(
   yomWithinOneYear: boolean,
 ): TaxLineItem[] {
   const cid = cif * CID_RATE;
-  const sur = cid * SUR_RATE;
-  const xid = xidDetail(fuel, capacity, yomWithinOneYear);
-  const dutyBase = cif * 1.1 + cid + sur + xid.amount;
+  const xid = xidDetail(fuel, capacity, cif, yomWithinOneYear);
+  const dutyBase = cif * DUTY_BASE_CIF_UPLIFT + cid + xid.amount;
   const vat = dutyBase * VAT_RATE;
   const vel = VEL_AMOUNT;
   const lxt = lxtDetail(fuel, cif);
   const sscl = dutyBase * SSCL_RATE;
-  const total = cid + sur + xid.amount + vat + vel + lxt.amount + sscl;
+  const total = cid + xid.amount + vat + vel + lxt.amount + sscl;
+
+  const xidSizeLabel = fuel === "Series_Hybrid" ? "Motor power (kW)" : "Engine capacity (cc)";
+  const xidValueFormula = `CIF × ${XID_VALUE_CIF_UPLIFT} + CID`;
+  const xidFormula = xid.base === null ? xidValueFormula : `${xidSizeLabel} AND ${xidValueFormula}`;
+  const dutyBaseFormula = `CIF × ${DUTY_BASE_CIF_UPLIFT} + CID + XID`;
 
   return [
-    { type: "CID", base: cif, rate: `${CID_RATE * 100}%`, amount: cid },
-    { type: "SUR", base: cid, rate: `${SUR_RATE * 100}%`, amount: sur },
-    { type: "XID", base: xid.base, rate: xid.rateLabel, amount: xid.amount },
-    { type: "VAT", base: dutyBase, rate: `${VAT_RATE * 100}%`, amount: vat },
+    { type: "CID", base: cif, baseFormula: "CIF", rate: `${CID_RATE * 100}%`, amount: cid },
+    { type: "XID", base: xid.base, baseFormula: xidFormula, baseUnit: fuel === "Series_Hybrid" ? "kW" : "cc", extraBase: xid.valueBase, rate: xid.rateLabel, amount: xid.amount },
+    { type: "VAT", base: dutyBase, baseFormula: dutyBaseFormula, rate: `${VAT_RATE * 100}%`, amount: vat },
     { type: "VEL", base: null, rate: "Flat", amount: vel },
-    { type: "LXT", base: lxt.base, rate: `${lxt.rate * 100}%`, amount: lxt.amount },
-    { type: "SSCL", base: dutyBase, rate: `${SSCL_RATE * 100}%`, amount: sscl },
-    { type: "Total", base: null, rate: "CID + SUR + XID + VAT + VEL + LXT + SSCL", amount: total },
+    { type: "LXT", base: lxt.base, baseFormula: `CIF − Rs. ${lxt.threshold.toLocaleString()} (minimum 0)`, rate: `${lxt.rate * 100}%`, amount: lxt.amount },
+    { type: "SSCL", base: dutyBase, baseFormula: dutyBaseFormula, rate: `${SSCL_RATE * 100}%`, amount: sscl },
+    { type: "Total", base: null, rate: "CID + XID + VAT + VEL + LXT + SSCL", amount: total },
   ];
 }

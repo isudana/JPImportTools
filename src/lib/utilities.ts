@@ -34,7 +34,7 @@ export const UTILITIES: UtilityEntry[] = [
   {
     href: "/tax-calculator",
     title: "Vehicle Tax Calculator",
-    description: "Estimate Sri Lanka Customs duty (CID, SUR, XID, VAT, VEL, LXT, SSCL) for an import.",
+    description: "Estimate Sri Lanka Customs duty (CID, XID, VAT, VEL, LXT, SSCL) for an import.",
     icon: "🧮",
     color: "redDeep",
   },

@@ -676,8 +676,6 @@ export default function QuotationPage() {
             <dl className="mt-4 grid grid-cols-2 gap-2 text-sm text-gray-700">
               <dt className="text-gray-400">CID (30%)</dt>
               <dd>{fmtLkr(taxBreakdown.cid)}</dd>
-              <dt className="text-gray-400">SUR (50% of CID)</dt>
-              <dd>{fmtLkr(taxBreakdown.sur)}</dd>
               <dt className="text-gray-400">XID (Excise Duty)</dt>
               <dd>{fmtLkr(taxBreakdown.xid)}</dd>
               <dt className="text-gray-400">VAT (18%)</dt>
