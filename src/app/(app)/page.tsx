@@ -31,7 +31,7 @@ const CUSTOMS_ACCOUNT_ACTIVATION: InfoItem = {
 const LIFECYCLE: LifecyclePhase[] = [
   {
     phase: "Estimation",
-    items: [{ utility: "/tax-calculator" }, { utility: "/quotation" }, { utility: "/customs-exchange-rate" }],
+    items: [{ utility: "/tax-calculator" }, { utility: "/tax-comparison" }, { utility: "/quotation" }, { utility: "/customs-exchange-rate" }],
   },
   {
     phase: "Selecting the Vehicle",

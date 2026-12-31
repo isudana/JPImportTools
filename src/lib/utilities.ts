@@ -39,6 +39,13 @@ export const UTILITIES: UtilityEntry[] = [
     color: "redDeep",
   },
   {
+    href: "/tax-comparison",
+    title: "Tax Comparison",
+    description: "Compare a vehicle's Customs taxes before and from 2027 Jan 01, side by side.",
+    icon: "⚖️",
+    color: "rose",
+  },
+  {
     href: "/quotation",
     title: "Quotation Generator",
     description: "Build a cost quotation for a vehicle purchase from buying price, shipping, and fees.",

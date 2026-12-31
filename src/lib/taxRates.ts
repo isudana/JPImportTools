@@ -182,3 +182,48 @@ export function calculateTaxLineItems(
     { type: "Total", base: null, rate: "CID + XID + VAT + VEL + LXT + SSCL", amount: total },
   ];
 }
+
+// Rules in force before SUR was removed and the value-based part was added to XID.
+const PREVIOUS_SUR_RATE = 0.5;
+
+function calculatePreviousTax(fuel: FuelCategory, capacity: number, cif: number, yomWithinOneYear: boolean) {
+  const cid = cif * CID_RATE;
+  const sur = cid * PREVIOUS_SUR_RATE;
+  const xid = bandedXidDetail(fuel, capacity, yomWithinOneYear).amount;
+  const dutyBase = cif * DUTY_BASE_CIF_UPLIFT + cid + sur + xid;
+  const vat = dutyBase * VAT_RATE;
+  const vel = VEL_AMOUNT;
+  const lxt = calculateLxt(fuel, cif);
+  const sscl = dutyBase * SSCL_RATE;
+  return { cid, sur, xid, vat, vel, lxt, sscl, total: cid + sur + xid + vat + vel + lxt + sscl };
+}
+
+// amount is null where the tax does not exist under that set of rules.
+export type TaxComparisonRow = { type: string; previous: number | null; current: number | null };
+
+export function compareTaxes(
+  fuel: FuelCategory,
+  capacity: number,
+  cif: number,
+  yomWithinOneYear: boolean,
+): TaxComparisonRow[] {
+  const previous = calculatePreviousTax(fuel, capacity, cif, yomWithinOneYear);
+  const current = calculateTax(fuel, capacity, cif, yomWithinOneYear);
+  const valueXid = valueXidDetail(cif).amount;
+
+  return [
+    { type: "CID", previous: previous.cid, current: current.cid },
+    { type: "SUR", previous: previous.sur, current: null },
+    {
+      type: fuel === "Series_Hybrid" ? "XID (Motor)" : "XID (Engine)",
+      previous: previous.xid,
+      current: current.xid - valueXid,
+    },
+    { type: "XID (Value)", previous: null, current: valueXid },
+    { type: "VAT", previous: previous.vat, current: current.vat },
+    { type: "VEL", previous: previous.vel, current: current.vel },
+    { type: "LXT", previous: previous.lxt, current: current.lxt },
+    { type: "SSCL", previous: previous.sscl, current: current.sscl },
+    { type: "Total", previous: previous.total, current: current.total },
+  ];
+}
