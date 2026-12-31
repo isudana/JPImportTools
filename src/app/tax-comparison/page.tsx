@@ -20,7 +20,7 @@ export default function TaxComparisonPage() {
   const rows = output ? compareTaxes(output.fuel, output.capacity, output.cif, output.yomWithinOneYear) : [];
 
   return (
-    <div className="max-w-2xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-6">
       <div className="border-l-4 border-red-700 pl-3">
         <h1 className="text-lg font-semibold text-gray-900">Tax Comparison</h1>
         <p className="mt-1 text-sm text-gray-500">
@@ -29,7 +29,7 @@ export default function TaxComparisonPage() {
         </p>
       </div>
 
-      <VehicleTaxForm onResult={setOutput} />
+      <VehicleTaxForm onResult={setOutput} publicData />
 
       {output && (
         <div className="space-y-4">
@@ -40,9 +40,9 @@ export default function TaxComparisonPage() {
               <thead className="border-b border-gray-200 text-left text-xs text-gray-400">
                 <tr>
                   <th className="px-4 py-2">Tax Type</th>
-                  <th className="px-4 py-2 text-right">Before 2027 Jan 01</th>
-                  <th className="px-4 py-2 text-right">From 2027 Jan 01</th>
-                  <th className="px-4 py-2 text-right">Difference</th>
+                  <th className="px-4 py-2 text-right align-top">Before 2027 Jan 01</th>
+                  <th className="px-4 py-2 text-right align-top">From 2027 Jan 01</th>
+                  <th className="px-4 py-2 text-right align-top">Difference</th>
                 </tr>
               </thead>
               <tbody>
@@ -55,10 +55,16 @@ export default function TaxComparisonPage() {
                         row.type === "Total" ? "font-medium text-gray-900" : "text-gray-600"
                       }`}
                     >
-                      <td className="px-4 py-2">{row.type}</td>
-                      <td className="px-4 py-2 text-right">{amount(row.previous)}</td>
-                      <td className="px-4 py-2 text-right">{amount(row.current)}</td>
-                      <td className={`px-4 py-2 text-right ${diff.color}`}>{diff.text}</td>
+                      <td className="px-4 py-2 align-top">{row.type}</td>
+                      <td className="px-4 py-2 text-right align-top">
+                        {amount(row.previous)}
+                        {row.previousFormula && <span className="block text-xs text-gray-400">{row.previousFormula}</span>}
+                      </td>
+                      <td className="px-4 py-2 text-right align-top">
+                        {amount(row.current)}
+                        {row.currentFormula && <span className="block text-xs text-gray-400">{row.currentFormula}</span>}
+                      </td>
+                      <td className={`px-4 py-2 text-right align-top ${diff.color}`}>{diff.text}</td>
                     </tr>
                   );
                 })}

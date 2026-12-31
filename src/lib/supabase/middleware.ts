@@ -33,7 +33,10 @@ export async function updateSession(request: NextRequest) {
   const isAuthPage = pathname === "/login" || pathname === "/register";
   const isPublicApi = pathname === "/api/register" || pathname.startsWith("/api/cron/");
 
-  if (!user && !isAuthPage && !isPublicApi) {
+  // The tax comparison tool and its read-only data are open to everyone.
+  const isPublicTool = pathname === "/tax-comparison" || pathname === "/api/public/tax-comparison";
+
+  if (!user && !isAuthPage && !isPublicApi && !isPublicTool) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);
