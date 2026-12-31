@@ -5,10 +5,12 @@ export function vehicleFuelCategory(vehicle: { fuel: string }): FuelCategory {
 }
 
 export const CID_RATE = 0.3;
-export const SUR_RATE = 0.5;
 export const VAT_RATE = 0.18;
 export const SSCL_RATE = 0.025;
 export const VEL_AMOUNT = 15000;
+// Added to the banded Excise Duty: XID = banded XID + (CIF * 1.15 + CID) * 10%.
+export const XID_VALUE_CIF_UPLIFT = 1.15;
+export const XID_VALUE_RATE = 0.1;
 
 // Per-cc Excise Duty (XID) bands. capacity is engine cc for Petrol/Hybrid.
 // "flat" bands ignore capacity and charge a fixed amount instead.
@@ -55,7 +57,7 @@ const SERIES_HYBRID_XID_BANDS: { max: number; underOneYear: number; overOneYear:
 // where there is no meaningful base — the amount is a fixed sum regardless of capacity.
 type XidDetail = { base: number | null; rateLabel: string; amount: number };
 
-function xidDetail(fuel: FuelCategory, capacity: number, yomWithinOneYear: boolean): XidDetail {
+function bandedXidDetail(fuel: FuelCategory, capacity: number, yomWithinOneYear: boolean): XidDetail {
   if (fuel === "Series_Hybrid") {
     const band = SERIES_HYBRID_XID_BANDS.find((b) => capacity < b.max)!;
     const rate = yomWithinOneYear ? band.underOneYear : band.overOneYear;
@@ -75,8 +77,19 @@ function xidDetail(fuel: FuelCategory, capacity: number, yomWithinOneYear: boole
   return { base: capacity, rateLabel: `Rs. ${band.ratePerCc.toLocaleString()} / cc`, amount: band.ratePerCc * capacity };
 }
 
-export function calculateXid(fuel: FuelCategory, capacity: number, yomWithinOneYear: boolean): number {
-  return xidDetail(fuel, capacity, yomWithinOneYear).amount;
+function xidDetail(fuel: FuelCategory, capacity: number, cif: number, yomWithinOneYear: boolean): XidDetail {
+  const banded = bandedXidDetail(fuel, capacity, yomWithinOneYear);
+  const valueBased = (cif * XID_VALUE_CIF_UPLIFT + cif * CID_RATE) * XID_VALUE_RATE;
+  const bandedLabel = banded.base === null ? `${banded.rateLabel} Rs. ${banded.amount.toLocaleString()}` : banded.rateLabel;
+  return {
+    base: banded.base,
+    rateLabel: `${bandedLabel} + ${XID_VALUE_RATE * 100}% of (CIF × ${XID_VALUE_CIF_UPLIFT} + CID)`,
+    amount: banded.amount + valueBased,
+  };
+}
+
+export function calculateXid(fuel: FuelCategory, capacity: number, cif: number, yomWithinOneYear: boolean): number {
+  return xidDetail(fuel, capacity, cif, yomWithinOneYear).amount;
 }
 
 type LxtDetail = { base: number; rate: number; amount: number };
@@ -95,7 +108,6 @@ export function calculateLxt(fuel: FuelCategory, cif: number): number {
 export type TaxBreakdown = {
   cif: number;
   cid: number;
-  sur: number;
   xid: number;
   vat: number;
   vel: number;
@@ -106,15 +118,14 @@ export type TaxBreakdown = {
 
 export function calculateTax(fuel: FuelCategory, capacity: number, cif: number, yomWithinOneYear: boolean): TaxBreakdown {
   const cid = cif * CID_RATE;
-  const sur = cid * SUR_RATE;
-  const xid = calculateXid(fuel, capacity, yomWithinOneYear);
-  const dutyBase = cif * 1.1 + cid + sur + xid;
+  const xid = calculateXid(fuel, capacity, cif, yomWithinOneYear);
+  const dutyBase = cif * 1.1 + cid + xid;
   const vat = dutyBase * VAT_RATE;
   const vel = VEL_AMOUNT;
   const lxt = calculateLxt(fuel, cif);
   const sscl = dutyBase * SSCL_RATE;
-  const total = cid + sur + xid + vat + vel + lxt + sscl;
-  return { cif, cid, sur, xid, vat, vel, lxt, sscl, total };
+  const total = cid + xid + vat + vel + lxt + sscl;
+  return { cif, cid, xid, vat, vel, lxt, sscl, total };
 }
 
 export type TaxLineItem = {
@@ -132,23 +143,21 @@ export function calculateTaxLineItems(
   yomWithinOneYear: boolean,
 ): TaxLineItem[] {
   const cid = cif * CID_RATE;
-  const sur = cid * SUR_RATE;
-  const xid = xidDetail(fuel, capacity, yomWithinOneYear);
-  const dutyBase = cif * 1.1 + cid + sur + xid.amount;
+  const xid = xidDetail(fuel, capacity, cif, yomWithinOneYear);
+  const dutyBase = cif * 1.1 + cid + xid.amount;
   const vat = dutyBase * VAT_RATE;
   const vel = VEL_AMOUNT;
   const lxt = lxtDetail(fuel, cif);
   const sscl = dutyBase * SSCL_RATE;
-  const total = cid + sur + xid.amount + vat + vel + lxt.amount + sscl;
+  const total = cid + xid.amount + vat + vel + lxt.amount + sscl;
 
   return [
     { type: "CID", base: cif, rate: `${CID_RATE * 100}%`, amount: cid },
-    { type: "SUR", base: cid, rate: `${SUR_RATE * 100}%`, amount: sur },
     { type: "XID", base: xid.base, rate: xid.rateLabel, amount: xid.amount },
     { type: "VAT", base: dutyBase, rate: `${VAT_RATE * 100}%`, amount: vat },
     { type: "VEL", base: null, rate: "Flat", amount: vel },
     { type: "LXT", base: lxt.base, rate: `${lxt.rate * 100}%`, amount: lxt.amount },
     { type: "SSCL", base: dutyBase, rate: `${SSCL_RATE * 100}%`, amount: sscl },
-    { type: "Total", base: null, rate: "CID + SUR + XID + VAT + VEL + LXT + SSCL", amount: total },
+    { type: "Total", base: null, rate: "CID + XID + VAT + VEL + LXT + SSCL", amount: total },
   ];
 }
